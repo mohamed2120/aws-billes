@@ -95,3 +95,24 @@ input, select { font: inherit; padding: 5px 8px; border: 1px solid #cfd6dc; bord
   .groups { grid-template-columns: 1fr; }
 }
 .gform button { justify-self: start; }
+
+/* ---- charts ---- */
+.kpis { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+.kpis > div { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
+.kpis span { color: #666; display: block; }
+.kpis small { color: #666; display: block; }
+.hero b { font-size: 48px; line-height: 1.1; font-weight: 700; color: #191919; }
+.tile b { font-size: 24px; color: #191919; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
+.panel h2 { font-size: 16px; }
+.panel .sub { color: #666; margin: 2px 0 8px; }
+.legend { display: flex; gap: 18px; color: #666; font-size: 13px; margin-bottom: 4px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart [data-tip] { cursor: default; }
+.chart [data-tip].hot { opacity: .8; }
+.panel details { margin-top: 6px; }
+.panel details summary { cursor: pointer; color: var(--brand); }
+.panel details .grid { margin-top: 8px; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: #191919; color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px; white-space: nowrap; }
+@media (max-width: 800px) { .kpis { grid-template-columns: 1fr 1fr; } .hero { grid-column: 1 / -1; } }

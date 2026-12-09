@@ -13,6 +13,7 @@
   <nav>
     {% set ep = request.endpoint %}
     <a href="{{ url_for('invoices') }}" class="{{ 'on' if ep == 'invoices' }}">Invoices</a>
+    <a href="{{ url_for('charts') }}" class="{{ 'on' if ep == 'charts' }}">Charts</a>
     <a href="{{ url_for('clients') }}" class="{{ 'on' if ep == 'clients' }}">Companies</a>
     <a href="{{ url_for('groups') }}" class="{{ 'on' if ep == 'groups' }}">Groups</a>
     <a href="{{ url_for('generate') }}" class="{{ 'on' if ep == 'generate' }}">Generate</a>

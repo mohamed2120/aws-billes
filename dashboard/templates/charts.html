@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Charts{% endblock %}
+{% block body %}
+<form class="filters" method="get">
+  <label>Company <select name="client" onchange="this.form.submit()"><option value="">All</option>
+    {% for c in clients %}<option value="{{ c.client_tag }}" {{ 'selected' if f.client == c.client_tag }}>{{ c.client_name }}</option>{% endfor %}</select></label>
+  <label>Group <select name="group" onchange="this.form.submit()"><option value="">All</option>
+    {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if f.group == g.id|string }}>{{ g.name }}</option>{% endfor %}</select></label>
+  {% if f.client or f.group %}<a href="{{ url_for('charts') }}">Clear</a>{% endif %}
+</form>
+
+<div class="kpis">
+  <div class="hero">
+    <span>Unpaid balance</span>
+    <b>{{ t.unpaid|money }}</b>
+    <small>{{ currency }} · {{ t.unpaid_count }} unpaid invoices</small>
+  </div>
+  <div class="tile"><span>Invoiced</span><b>{{ t.total|money }}</b><small>{{ t.count }} invoices</small></div>
+  <div class="tile"><span>Paid</span><b>{{ t.paid|money }}</b><small>{{ t.count - t.unpaid_count }} invoices</small></div>
+  <div class="tile"><span>Collected</span><b>{{ ((t.paid / t.total * 100) if t.total else 0)|round|int }}%</b><small>of invoiced amount</small></div>
+</div>
+
+<section class="panel">
+  <h2>Invoiced per month</h2>
+  <p class="sub">Paid and unpaid, {{ currency }}. Hover a column for amounts.</p>
+  <div class="legend">
+    <span><i style="background:{{ colors.paid }}"></i>Paid</span>
+    <span><i style="background:{{ colors.unpaid }}"></i>Unpaid</span>
+  </div>
+  {{ month_chart|safe }}
+  <details><summary>Show as table</summary>
+    <table class="grid"><thead><tr><th>Month</th><th class="num">Paid</th><th class="num">Unpaid</th><th class="num">Total</th></tr></thead>
+    <tbody>{% for m, p, u in month_table %}<tr><td>{{ m }}</td><td class="num">{{ '%.2f'|format(p) }}</td><td class="num">{{ '%.2f'|format(u) }}</td><td class="num">{{ '%.2f'|format(p + u) }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+</section>
+
+<section class="panel">
+  <h2>Invoiced per company</h2>
+  <p class="sub">Paid and unpaid, {{ currency }}, highest first.</p>
+  <div class="legend">
+    <span><i style="background:{{ colors.paid }}"></i>Paid</span>
+    <span><i style="background:{{ colors.unpaid }}"></i>Unpaid</span>
+  </div>
+  {{ company_chart|safe }}
+  <details><summary>Show as table</summary>
+    <table class="grid"><thead><tr><th>Company</th><th class="num">Paid</th><th class="num">Unpaid</th><th class="num">Total</th></tr></thead>
+    <tbody>{% for c in comp %}<tr><td>{{ c.name }}</td><td class="num">{{ '%.2f'|format(c.paid) }}</td><td class="num">{{ '%.2f'|format(c.unpaid) }}</td><td class="num">{{ '%.2f'|format(c.paid + c.unpaid) }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+</section>
+
+{% if aws_chart %}
+<section class="panel">
+  <h2>AWS bill per month</h2>
+  <p class="sub">How much of each month's AWS bill was billed to clients, and how much is untagged (ServiceAMX's own projects, tax, domains), {{ currency }}.</p>
+  <div class="legend">
+    <span><i style="background:{{ colors.billed }}"></i>Billed to clients</span>
+    <span><i style="background:{{ colors.untagged }}"></i>Not billed (untagged)</span>
+  </div>
+  {{ aws_chart|safe }}
+  <details><summary>Show as table</summary>
+    <table class="grid"><thead><tr><th>Month</th><th class="num">Billed to clients</th><th class="num">Not billed</th><th class="num">AWS total</th><th class="num">Billed share</th></tr></thead>
+    <tbody>{% for m, b, u, tot, share in aws_table %}<tr><td>{{ m }}</td><td class="num">{{ '%.2f'|format(b) }}</td><td class="num">{{ '%.2f'|format(u) }}</td><td class="num">{{ '%.2f'|format(tot) }}</td><td class="num">{{ '%.0f'|format(share) }}%</td></tr>{% endfor %}</tbody></table>
+  </details>
+</section>
+{% endif %}
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script>
+  const tip = document.getElementById('tip');
+  document.querySelectorAll('[data-tip]').forEach(el => {
+    el.addEventListener('mousemove', e => {
+      tip.textContent = el.dataset.tip; tip.hidden = false;
+      tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+      el.classList.add('hot');
+    });
+    el.addEventListener('mouseleave', () => { tip.hidden = true; el.classList.remove('hot'); });
+  });
+</script>
+{% endblock %}

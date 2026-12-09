@@ -29,6 +29,7 @@ import generate_invoices as gen  # noqa: E402
 
 from . import db  # noqa: E402
 from .statement import build_statement  # noqa: E402
+from . import charts as ch  # noqa: E402
 
 INVOICES_DIR = gen.INVOICES_DIR
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
@@ -265,6 +266,74 @@ def clients():
             FROM invoices i GROUP BY i.client_tag ORDER BY client_name""").fetchall()
     grand = {"total": sum(r["total"] for r in rows), "paid": sum(r["paid"] for r in rows)}
     return render_template("clients.html", rows=rows, grand=grand)
+
+
+# ---------- charts ----------
+PAID_C, UNPAID_C = "#257de0", "#f47230"          # categorical slots 1-2 (validated pair)
+BILLED_C, UNTAGGED_C = "#00b894", "#f2a600"      # categorical slots 3-4 (validated pair)
+
+
+def short_month(ym):
+    y, m = map(int, ym.split("-"))
+    return date(y, m, 1).strftime("%b %y")
+
+
+def untagged_by_month():
+    out = {}
+    for f in sorted((INVOICES_DIR / "_reports").glob("*/untagged_costs.csv")):
+        with open(f, newline="") as fh:
+            for row in csv.reader(fh):
+                if row and row[0] == "TOTAL UNTAGGED":
+                    out[f.parent.name] = float(row[1])
+    return out
+
+
+@app.route("/charts")
+@login_required
+def charts():
+    f = {k: request.args.get(k, "") for k in ("client", "group")}
+    rows = query_invoices(f)
+    t = totals(rows)
+    _, clients, groups = lookups()
+
+    months = sorted({r["month"] for r in rows})
+    paid_m = [sum(r["total_cents"] for r in rows if r["month"] == m and r["paid"]) / 100 for m in months]
+    unpaid_m = [sum(r["total_cents"] for r in rows if r["month"] == m and not r["paid"]) / 100 for m in months]
+    month_chart = ch.stacked_columns([short_month(m) for m in months],
+                                     [("Paid", PAID_C, paid_m), ("Unpaid", UNPAID_C, unpaid_m)],
+                                     "Invoiced per month, paid and unpaid", currency())
+    month_table = list(zip([month_name(m) for m in months], paid_m, unpaid_m))
+
+    comp = {}
+    for r in rows:
+        c = comp.setdefault(r["client_tag"], {"name": r["client_name"], "paid": 0, "unpaid": 0})
+        c["paid" if r["paid"] else "unpaid"] += r["total_cents"] / 100
+    comp = sorted(comp.values(), key=lambda c: -(c["paid"] + c["unpaid"]))
+    company_chart = ch.stacked_bars([c["name"] for c in comp],
+                                    [("Paid", PAID_C, [c["paid"] for c in comp]),
+                                     ("Unpaid", UNPAID_C, [c["unpaid"] for c in comp])],
+                                    "Invoiced per company, paid and unpaid", currency())
+
+    aws_chart = aws_table = None
+    if not f["client"] and not f["group"]:
+        untagged = untagged_by_month()
+        all_rows = query_invoices({})
+        ms = sorted(untagged)
+        billed = [sum(r["total_cents"] for r in all_rows if r["month"] == m) / 100 for m in ms]
+        unt = [untagged[m] for m in ms]
+        aws_chart = ch.stacked_columns([short_month(m) for m in ms],
+                                       [("Billed to clients", BILLED_C, billed),
+                                        ("Not billed (untagged)", UNTAGGED_C, unt)],
+                                       "AWS bill per month, billed to clients and not billed", currency())
+        aws_table = [(month_name(m), b, u, b + u, (b / (b + u) * 100) if b + u else 0)
+                     for m, b, u in zip(ms, billed, unt)]
+
+    return render_template("charts.html", f=f, t=t, clients=clients, groups=groups,
+                           month_chart=month_chart, month_table=month_table,
+                           company_chart=company_chart, comp=comp,
+                           aws_chart=aws_chart, aws_table=aws_table,
+                           colors={"paid": PAID_C, "unpaid": UNPAID_C,
+                                   "billed": BILLED_C, "untagged": UNTAGGED_C})
 
 
 # ---------- groups ----------
