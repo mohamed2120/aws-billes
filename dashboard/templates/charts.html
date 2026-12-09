@@ -51,14 +51,14 @@
 {% if aws_chart %}
 <section class="panel">
   <h2>AWS bill per month</h2>
-  <p class="sub">How much of each month's AWS bill was billed to clients, and how much is untagged (ServiceAMX's own projects, tax, domains), {{ currency }}.</p>
+  <p class="sub">Each month's whole AWS bill, split into the part that is on client invoices (resources tagged to a client) and the part ServiceAMX carries (own projects, tax, domains, untagged costs), {{ currency }}. Invoiced does not mean paid.</p>
   <div class="legend">
-    <span><i style="background:{{ colors.billed }}"></i>Billed to clients</span>
-    <span><i style="background:{{ colors.untagged }}"></i>Not billed (untagged)</span>
+    <span><i style="background:{{ colors.billed }}"></i>Client invoices</span>
+    <span><i style="background:{{ colors.untagged }}"></i>Not invoiced (ServiceAMX cost)</span>
   </div>
   {{ aws_chart|safe }}
   <details><summary>Show as table</summary>
-    <table class="grid"><thead><tr><th>Month</th><th class="num">Billed to clients</th><th class="num">Not billed</th><th class="num">AWS total</th><th class="num">Billed share</th></tr></thead>
+    <table class="grid"><thead><tr><th>Month</th><th class="num">Client invoices</th><th class="num">Not invoiced</th><th class="num">AWS total</th><th class="num">Invoiced share</th></tr></thead>
     <tbody>{% for m, b, u, tot, share in aws_table %}<tr><td>{{ m }}</td><td class="num">{{ '%.2f'|format(b) }}</td><td class="num">{{ '%.2f'|format(u) }}</td><td class="num">{{ '%.2f'|format(tot) }}</td><td class="num">{{ '%.0f'|format(share) }}%</td></tr>{% endfor %}</tbody></table>
   </details>
 </section>

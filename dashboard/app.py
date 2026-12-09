@@ -322,9 +322,9 @@ def charts():
         billed = [sum(r["total_cents"] for r in all_rows if r["month"] == m) / 100 for m in ms]
         unt = [untagged[m] for m in ms]
         aws_chart = ch.stacked_columns([short_month(m) for m in ms],
-                                       [("Billed to clients", BILLED_C, billed),
-                                        ("Not billed (untagged)", UNTAGGED_C, unt)],
-                                       "AWS bill per month, billed to clients and not billed", currency())
+                                       [("Client invoices", BILLED_C, billed),
+                                        ("Not invoiced (ServiceAMX cost)", UNTAGGED_C, unt)],
+                                       "AWS bill per month, client invoices and ServiceAMX cost", currency())
         aws_table = [(month_name(m), b, u, b + u, (b / (b + u) * 100) if b + u else 0)
                      for m, b, u in zip(ms, billed, unt)]
 
