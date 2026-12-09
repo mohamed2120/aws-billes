@@ -9,22 +9,28 @@ Monthly AWS invoices, one PDF per business (cost-allocation tag `Client`), passe
 .venv/bin/python generate_invoices.py --month 2026-11
 ```
 
-Output goes to `invoices/YYYY-MM/`:
-- `AWS-YYYYMM-<CLIENT>.pdf`: one invoice per client
-- `summary.csv`: every invoice with its total
-- `untagged_costs.csv`: costs with no `Client` tag (not invoiced)
+Output, one folder per client (named by its `Client` tag):
+
+```
+invoices/
+  drytech/AWS-202611-DRYTECH.pdf, AWS-202612-DRYTECH.pdf, ...
+  infinity-power/AWS-202611-INFINITY-POWER.pdf, ...
+  _reports/YYYY-MM/summary.csv          every invoice of the month with its total
+  _reports/YYYY-MM/untagged_costs.csv   costs with no Client tag (not invoiced)
+```
 
 ## Setup
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install boto3 reportlab
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 Uses the AWS profile `serviceamx-billing` (needs `ce:GetCostAndUsage`).
 
 ## Config (`config.json`)
 
-- `seller`: your company details printed on every invoice
+- `seller`: company name, email and logo (`assets/serviceamx-logo.svg`) printed on every invoice
+- `brand_color`: table header and title colour (ServiceAMX green `#007567`)
 - `clients`: tag value → display name (and optional `address_lines`)
 - `aliases`: merge old tag spellings into one client
 - `skip_clients`, `min_invoice_total`
