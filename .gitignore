@@ -1,0 +1,4 @@
+.venv/
+invoices/
+logs/
+__pycache__/

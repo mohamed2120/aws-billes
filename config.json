@@ -1,0 +1,34 @@
+{
+  "aws_profile": "serviceamx-billing",
+  "tag_key": "Client",
+  "currency": "USD",
+  "invoice_prefix": "AWS",
+  "payment_terms_days": 15,
+
+  "seller": {
+    "name": "Your Company Name",
+    "address_lines": ["Street address", "City, Country"],
+    "email": "billing@example.com",
+    "tax_id": ""
+  },
+
+  "clients": {
+    "drytech":                   { "name": "DryTech" },
+    "fusionenergyinternational": { "name": "Fusion Energy International" },
+    "infinity-electric":         { "name": "Infinity Electric" },
+    "infinity-power":            { "name": "Infinity Power" },
+    "mkhelectric":               { "name": "MKH Electric" },
+    "kras":                      { "name": "Kras" },
+    "masafat":                   { "name": "Masafat" },
+    "amraco":                    { "name": "Amraco" },
+    "blahdwd":                   { "name": "blahdwd" }
+  },
+
+  "aliases": {
+    "masafatsolutions": "masafat",
+    "mkhelectric-company": "mkhelectric"
+  },
+
+  "skip_clients": [],
+  "min_invoice_total": 0.01
+}

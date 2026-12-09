@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Generate one PDF invoice per business (AWS cost-allocation tag "Client")
+for a given month, plus a summary CSV and a report of untagged costs.
+
+Usage:
+    .venv/bin/python generate_invoices.py              # previous month
+    .venv/bin/python generate_invoices.py --month 2026-11
+"""
+import argparse
+import csv
+import json
+import sys
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+import boto3
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+ROOT = Path(__file__).resolve().parent
+CENT = Decimal("0.01")
+
+
+def money(x) -> Decimal:
+    return Decimal(str(x)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def month_bounds(month: str | None):
+    if month:
+        y, m = map(int, month.split("-"))
+        start = date(y, m, 1)
+    else:
+        start = (date.today().replace(day=1) - timedelta(days=1)).replace(day=1)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return start, end
+
+
+def fetch_costs(cfg, start, end):
+    """Return ({client: {service: Decimal}}, {service: Decimal untagged}, estimated)."""
+    ce = boto3.Session(profile_name=cfg["aws_profile"]).client("ce", region_name="us-east-1")
+    tag_key = cfg["tag_key"]
+    aliases = cfg.get("aliases", {})
+    per_client = defaultdict(lambda: defaultdict(Decimal))
+    untagged = defaultdict(Decimal)
+    estimated = False
+    token = None
+    while True:
+        kw = dict(
+            TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+            Granularity="MONTHLY",
+            Metrics=["UnblendedCost"],
+            GroupBy=[{"Type": "TAG", "Key": tag_key}, {"Type": "DIMENSION", "Key": "SERVICE"}],
+        )
+        if token:
+            kw["NextPageToken"] = token
+        resp = ce.get_cost_and_usage(**kw)
+        for period in resp["ResultsByTime"]:
+            estimated |= period.get("Estimated", False)
+            for g in period["Groups"]:
+                tag, service = g["Keys"]
+                amount = Decimal(g["Metrics"]["UnblendedCost"]["Amount"])
+                value = tag.split("$", 1)[1] if "$" in tag else ""
+                value = aliases.get(value, value)
+                if value:
+                    per_client[value][service] += amount
+                else:
+                    untagged[service] += amount
+        token = resp.get("NextPageToken")
+        if not token:
+            break
+    return per_client, untagged, estimated
+
+
+def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, estimated):
+    seller = cfg["seller"]
+    client = cfg.get("clients", {}).get(client_key, {})
+    client_name = client.get("name", client_key)
+    cur = cfg["currency"]
+    styles = getSampleStyleSheet()
+    small = styles["Normal"].clone("small", fontSize=9, leading=12)
+
+    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                            topMargin=18 * mm, bottomMargin=18 * mm, title=f"Invoice {inv_no}")
+    story = []
+
+    seller_block = "<b>%s</b><br/>%s<br/>%s%s" % (
+        seller["name"], "<br/>".join(seller.get("address_lines", [])), seller.get("email", ""),
+        f"<br/>Tax ID: {seller['tax_id']}" if seller.get("tax_id") else "")
+    due = issue_date + timedelta(days=cfg.get("payment_terms_days", 15))
+    meta = (f"<font size=18><b>INVOICE</b></font><br/><br/>"
+            f"Invoice no: <b>{inv_no}</b><br/>Issue date: {issue_date:%d %b %Y}<br/>"
+            f"Due date: {due:%d %b %Y}<br/>"
+            f"Period: {start:%d %b %Y} – {(end - timedelta(days=1)):%d %b %Y}")
+    head = Table([[Paragraph(seller_block, small), Paragraph(meta, small)]], colWidths=[95 * mm, 79 * mm])
+    head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    story += [head, Spacer(1, 10 * mm)]
+
+    bill_to = "<b>Bill to</b><br/>%s%s" % (
+        client_name, "".join(f"<br/>{l}" for l in client.get("address_lines", [])))
+    story += [Paragraph(bill_to, small), Spacer(1, 8 * mm)]
+
+    rows = [["Description", f"Amount ({cur})"]]
+    for service, amt in lines:
+        rows.append([Paragraph(service, small), f"{amt:,.2f}"])
+    total = sum((a for _, a in lines), Decimal("0"))
+    rows.append(["Total due", f"{total:,.2f}"])
+    t = Table(rows, colWidths=[134 * mm, 40 * mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#232F3E")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("LINEABOVE", (0, -1), (-1, -1), 1, colors.black),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F4F6F8")]),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story += [t, Spacer(1, 8 * mm)]
+    note = (f"Charges are Amazon Web Services usage for resources tagged "
+            f"<i>{cfg['tag_key']}={client_key}</i>, passed through at cost.")
+    if estimated:
+        note += " <b>AWS marked this period's figures as estimated; final amounts may differ slightly.</b>"
+    story.append(Paragraph(note, small))
+    doc.build(story)
+    return total
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--month", help="YYYY-MM (default: previous month)")
+    ap.add_argument("--config", default=str(ROOT / "config.json"))
+    ap.add_argument("--out", default=str(ROOT / "invoices"))
+    args = ap.parse_args()
+
+    cfg = json.loads(Path(args.config).read_text())
+    start, end = month_bounds(args.month)
+    ym = f"{start:%Y-%m}"
+    out = Path(args.out) / ym
+    out.mkdir(parents=True, exist_ok=True)
+    issue_date = date.today()
+
+    per_client, untagged, estimated = fetch_costs(cfg, start, end)
+    skip = set(cfg.get("skip_clients", []))
+    min_total = Decimal(str(cfg.get("min_invoice_total", 0.01)))
+    known = set(cfg.get("clients", {}))
+
+    summary = []
+    for key in sorted(per_client):
+        if key in skip:
+            continue
+        lines = [(s, money(a)) for s, a in sorted(per_client[key].items(), key=lambda kv: -kv[1])]
+        lines = [(s, a) for s, a in lines if a > 0]
+        total = sum((a for _, a in lines), Decimal("0"))
+        if total < min_total:
+            print(f"  skip {key}: total {total} below minimum")
+            continue
+        inv_no = f"{cfg['invoice_prefix']}-{start:%Y%m}-{key.upper()}"
+        pdf = out / f"{inv_no}.pdf"
+        build_pdf(pdf, cfg, key, lines, inv_no, start, end, issue_date, estimated)
+        name = cfg.get("clients", {}).get(key, {}).get("name", key)
+        summary.append((key, name, inv_no, total, pdf.name))
+        flag = "" if key in known else "   <-- new tag value, add it to config.json clients"
+        print(f"  {inv_no:<40} {total:>10,.2f} {cfg['currency']}{flag}")
+
+    with open(out / "summary.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["client_tag", "client_name", "invoice_no", f"total_{cfg['currency']}", "file"])
+        for row in summary:
+            w.writerow(row)
+        w.writerow([])
+        w.writerow(["TOTAL INVOICED", "", "", sum((r[3] for r in summary), Decimal("0")), ""])
+
+    with open(out / "untagged_costs.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["service", f"amount_{cfg['currency']}"])
+        for s, a in sorted(untagged.items(), key=lambda kv: -kv[1]):
+            if money(a) != 0:
+                w.writerow([s, money(a)])
+        w.writerow(["TOTAL UNTAGGED", money(sum(untagged.values(), Decimal("0")))])
+
+    print(f"\n{len(summary)} invoices for {ym} in {out}")
+    print(f"Untagged (not invoiced): {money(sum(untagged.values(), Decimal('0')))} {cfg['currency']}")
+    if estimated:
+        print("WARNING: AWS still marks this period as estimated.", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
