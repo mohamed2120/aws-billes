@@ -46,13 +46,17 @@
     "mkhelectric-company": "mkhelectric"
   },
   "lightsail_servers": {
-    "_note": "One Lightsail server per client (named after the client's domain). Used for months before the Client tag was recorded.",
+    "_note": "One Lightsail server per client (named after the client's domain). Untagged Lightsail costs (server hours before the Client tag existed, and snapshots) are split equally between them.",
     "clients": [
       "fusionenergyinternational",
       "infinity-electric",
       "infinity-power",
       "mkhelectric"
     ]
+  },
+  "project_to_client": {
+    "_note": "Costs with no Client tag but this Project tag are invoiced to the client. Project tags exist from Sept 2026.",
+    "unknown": "blahdwd"
   },
   "skip_clients": [],
   "min_invoice_total": 0.01

@@ -108,62 +108,100 @@ def fetch_costs(cfg, start, end):
     return per_client, untagged, estimated
 
 
-def allocate_lightsail(cfg, start, end, per_client, untagged):
-    """Months before the Client tag existed: split untagged Lightsail server
-    (BundleUsage) cost equally among the clients that own one server each.
-
-    Only done when the billed server-hours equal exactly one server per
-    client running all month, so an equal split is that server's real cost.
-    Returns the clients that received an allocation."""
-    ls = cfg.get("lightsail_servers", {})
-    owners = ls.get("clients", [])
-    if not owners:
+def allocate_project_tags(cfg, start, end, per_client, untagged):
+    """Costs with no Client tag but a Project tag that config maps to a client
+    (project_to_client, e.g. {"unknown": "blahdwd"}) go on that client's invoice.
+    Returns the clients that received costs this way."""
+    mapping = cfg.get("project_to_client", {})
+    mapping = {k: v for k, v in mapping.items() if not k.startswith("_")}
+    if not mapping:
         return []
     ce = aws_session(cfg).client("ce", region_name="us-east-1")
     resp = ce.get_cost_and_usage(
         TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
-        Granularity="MONTHLY", Metrics=["UnblendedCost", "UsageQuantity"],
-        Filter={"And": [
-            {"Dimensions": {"Key": "SERVICE", "Values": ["Amazon Lightsail"]}},
-            {"Tags": {"Key": cfg["tag_key"], "MatchOptions": ["ABSENT"]}}]},
-        GroupBy=[{"Type": "DIMENSION", "Key": "USAGE_TYPE"}])
-    cost = hours = Decimal("0")
+        Granularity="MONTHLY", Metrics=["UnblendedCost"],
+        Filter={"And": [{"Tags": {"Key": cfg["tag_key"], "MatchOptions": ["ABSENT"]}},
+                        {"Tags": {"Key": "Project", "Values": list(mapping)}}]},
+        GroupBy=[{"Type": "TAG", "Key": "Project"}, {"Type": "DIMENSION", "Key": "SERVICE"}])
+    got = set()
     for period in resp["ResultsByTime"]:
         for g in period["Groups"]:
-            if "BundleUsage" in g["Keys"][0]:
-                cost += Decimal(g["Metrics"]["UnblendedCost"]["Amount"])
-                hours += Decimal(g["Metrics"]["UsageQuantity"]["Amount"])
-    if cost <= 0:
+            project = g["Keys"][0].split("$", 1)[1]
+            service = g["Keys"][1]
+            amount = Decimal(g["Metrics"]["UnblendedCost"]["Amount"])
+            client = mapping.get(project)
+            if client and amount:
+                per_client[client][service] += amount
+                untagged[service] -= amount
+                got.add(client)
+                print(f"  Project={project}: {service} ${money(amount)} -> {client}")
+    return sorted(got)
+
+
+def allocate_lightsail(cfg, start, end, per_client, untagged):
+    """Every Lightsail cost belongs to the clients that own one server each.
+    Split the month's untagged Lightsail cost equally among them:
+      - servers (BundleUsage) from before the Client tag existed, and
+      - everything else untagged, such as snapshots (never tagged in AWS).
+
+    Only done when the billed server-hours equal exactly one server per
+    client running all month, so an equal split is each server's real cost.
+    Returns the clients that received an allocation."""
+    owners = cfg.get("lightsail_servers", {}).get("clients", [])
+    if not owners:
         return []
-    # Untagged hours + tagged hours must equal len(owners) servers x full month.
-    tagged_hours = Decimal("0")
-    resp = ce.get_cost_and_usage(
-        TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
-        Granularity="MONTHLY", Metrics=["UsageQuantity"],
-        Filter={"And": [
-            {"Dimensions": {"Key": "SERVICE", "Values": ["Amazon Lightsail"]}},
-            {"Not": {"Tags": {"Key": cfg["tag_key"], "MatchOptions": ["ABSENT"]}}}]},
-        GroupBy=[{"Type": "DIMENSION", "Key": "USAGE_TYPE"}])
-    for period in resp["ResultsByTime"]:
-        for g in period["Groups"]:
-            if "BundleUsage" in g["Keys"][0]:
-                tagged_hours += Decimal(g["Metrics"]["UsageQuantity"]["Amount"])
+    ce = aws_session(cfg).client("ce", region_name="us-east-1")
+
+    def lightsail(tagged):
+        tag = {"Tags": {"Key": cfg["tag_key"], "MatchOptions": ["ABSENT"]}}
+        resp = ce.get_cost_and_usage(
+            TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+            Granularity="MONTHLY", Metrics=["UnblendedCost", "UsageQuantity"],
+            Filter={"And": [{"Dimensions": {"Key": "SERVICE", "Values": ["Amazon Lightsail"]}},
+                            {"Not": tag} if tagged else tag]},
+            GroupBy=[{"Type": "DIMENSION", "Key": "USAGE_TYPE"}])
+        return [(g["Keys"][0], Decimal(g["Metrics"]["UnblendedCost"]["Amount"]),
+                 Decimal(g["Metrics"]["UsageQuantity"]["Amount"]))
+                for p in resp["ResultsByTime"] for g in p["Groups"]]
+
+    untagged_rows = lightsail(tagged=False)
+    server_cost = sum((c for u, c, _ in untagged_rows if "BundleUsage" in u), Decimal("0"))
+    snap_cost = sum((c for u, c, _ in untagged_rows if "Snapshot" in u), Decimal("0"))
+    other_cost = sum((c for u, c, _ in untagged_rows
+                      if "BundleUsage" not in u and "Snapshot" not in u), Decimal("0"))
+    total = server_cost + snap_cost + other_cost
+    if total <= 0:
+        return []
+
+    hours = sum((h for u, _, h in untagged_rows + lightsail(tagged=True) if "BundleUsage" in u),
+                Decimal("0"))
     expected = Decimal(len(owners) * (end - start).days * 24)
-    if abs(hours + tagged_hours - expected) > expected * Decimal("0.01"):
-        print(f"  WARNING: Lightsail server-hours {hours + tagged_hours:.0f} != "
+    if hours == 0:
+        return []  # no client servers this month (e.g. a leftover snapshot); stays untagged
+    if abs(hours - expected) > expected * Decimal("0.01"):
+        print(f"  WARNING: Lightsail server-hours {hours:.0f} != "
               f"{len(owners)} servers x full month ({expected:.0f}); "
-              f"untagged Lightsail ${money(cost)} NOT allocated", file=sys.stderr)
+              f"untagged Lightsail ${money(total)} NOT allocated", file=sys.stderr)
         return []
-    share = cost / len(owners)
+    n = len(owners)
     for c in owners:
-        per_client[c]["Amazon Lightsail"] += share
-    untagged["Amazon Lightsail"] -= cost
-    print(f"  Lightsail: allocated untagged ${money(cost)} ({hours:.0f} server-hours) "
-          f"equally to {len(owners)} clients")
+        if server_cost:
+            per_client[c]["Amazon Lightsail"] += server_cost / n
+        if snap_cost:
+            per_client[c]["Amazon Lightsail snapshots"] += snap_cost / n
+        if other_cost:
+            per_client[c]["Amazon Lightsail (other)"] += other_cost / n
+    untagged["Amazon Lightsail"] -= total
+    print(f"  Lightsail: allocated untagged ${money(total)} (servers {money(server_cost)}, "
+          f"snapshots {money(snap_cost)}, other {money(other_cost)}) equally to {n} clients")
     return owners
 
 
-def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, estimated, allocated=False):
+SERVICE_NAMES = {"AmazonWorkMail": "Amazon WorkMail", "AmazonCloudWatch": "Amazon CloudWatch"}
+
+
+def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, estimated, allocated=False,
+              projects=()):
     seller = cfg["seller"]
     client = cfg.get("clients", {}).get(client_key, {})
     client_name = client.get("name", client_key)
@@ -197,7 +235,7 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
 
     rows = [["Description", f"Amount ({cur})"]]
     for service, amt in lines:
-        rows.append([Paragraph(service, small), f"{amt:,.2f}"])
+        rows.append([Paragraph(SERVICE_NAMES.get(service, service), small), f"{amt:,.2f}"])
     total = sum((a for _, a in lines), Decimal("0"))
     rows.append(["Total due", f"{total:,.2f}"])
     t = Table(rows, colWidths=[134 * mm, 40 * mm])
@@ -215,9 +253,13 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
     story += [t, Spacer(1, 8 * mm)]
     note = (f"Charges are Amazon Web Services usage for resources tagged "
             f"<i>{cfg['tag_key']}={client_key}</i>, passed through at cost.")
+    if projects:
+        note += (" Also includes resources with no client tag that are tagged "
+                 + ", ".join(f"<i>Project={p}</i>" for p in projects) + ".")
     if allocated:
-        note += (" Lightsail server charges from before the tag was recorded are "
-                 "this client's server's billed hours for the month.")
+        note += (" Lightsail costs AWS did not tag to a client (server hours before the tag "
+                 "was recorded, and snapshot storage) are shared equally between the "
+                 "clients that each run one Lightsail server.")
     if estimated:
         note += " <b>AWS marked this period's figures as estimated; final amounts may differ slightly.</b>"
     story.append(Paragraph(note, small))
@@ -237,6 +279,11 @@ def generate(month=None, cfg=None, out=None):
 
     per_client, untagged, estimated = fetch_costs(cfg, start, end)
     allocated = set(allocate_lightsail(cfg, start, end, per_client, untagged))
+    by_project = set(allocate_project_tags(cfg, start, end, per_client, untagged))
+    client_projects = {}
+    for proj, cl in cfg.get("project_to_client", {}).items():
+        if not proj.startswith("_"):
+            client_projects.setdefault(cl, []).append(proj)
     skip = set(cfg.get("skip_clients", []))
     min_total = Decimal(str(cfg.get("min_invoice_total", 0.01)))
     known = set(cfg.get("clients", {}))
@@ -255,7 +302,8 @@ def generate(month=None, cfg=None, out=None):
         client_dir = base / key
         client_dir.mkdir(parents=True, exist_ok=True)
         pdf = client_dir / f"{inv_no}.pdf"
-        build_pdf(pdf, cfg, key, lines, inv_no, start, end, issue_date, estimated, key in allocated)
+        build_pdf(pdf, cfg, key, lines, inv_no, start, end, issue_date, estimated, key in allocated,
+                  client_projects.get(key, []) if key in by_project else [])
         name = cfg.get("clients", {}).get(key, {}).get("name", key)
         summary.append((key, name, inv_no, total, str(pdf.relative_to(base))))
         flag = "" if key in known else "   <-- new tag value, add it to config.json clients"
