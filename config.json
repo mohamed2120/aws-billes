@@ -45,6 +45,15 @@
     "masafatsolutions": "masafat",
     "mkhelectric-company": "mkhelectric"
   },
+  "lightsail_servers": {
+    "_note": "One Lightsail server per client (named after the client's domain). Used for months before the Client tag was recorded.",
+    "clients": [
+      "fusionenergyinternational",
+      "infinity-electric",
+      "infinity-power",
+      "mkhelectric"
+    ]
+  },
   "skip_clients": [],
   "min_invoice_total": 0.01
 }
