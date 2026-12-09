@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Invoices{% endblock %}
+{% block body %}
+<div class="cards">
+  <div class="card"><span>Invoiced</span><b>{{ t.total|money }}</b><small>{{ t.count }} invoices · {{ currency }}</small></div>
+  <div class="card ok"><span>Paid</span><b>{{ t.paid|money }}</b><small>{{ t.count - t.unpaid_count }} invoices</small></div>
+  <div class="card due"><span>Unpaid</span><b>{{ t.unpaid|money }}</b><small>{{ t.unpaid_count }} invoices</small></div>
+</div>
+
+<form class="filters" method="get">
+  <label>From <select name="month_from"><option value="">Any</option>
+    {% for m in months|reverse %}<option value="{{ m }}" {{ 'selected' if f.month_from == m }}>{{ m|month_name }}</option>{% endfor %}</select></label>
+  <label>To <select name="month_to"><option value="">Any</option>
+    {% for m in months %}<option value="{{ m }}" {{ 'selected' if f.month_to == m }}>{{ m|month_name }}</option>{% endfor %}</select></label>
+  <label>Company <select name="client"><option value="">All</option>
+    {% for c in clients %}<option value="{{ c.client_tag }}" {{ 'selected' if f.client == c.client_tag }}>{{ c.client_name }}</option>{% endfor %}</select></label>
+  <label>Group <select name="group"><option value="">All</option>
+    {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if f.group == g.id|string }}>{{ g.name }}</option>{% endfor %}</select></label>
+  <label>Status <select name="status">
+    <option value="">All</option>
+    <option value="unpaid" {{ 'selected' if f.status == 'unpaid' }}>Unpaid</option>
+    <option value="paid" {{ 'selected' if f.status == 'paid' }}>Paid</option></select></label>
+  <button>Filter</button>
+  <a href="{{ url_for('invoices') }}">Clear</a>
+  <a class="right" href="{{ url_for('export_csv', **f) }}">Export CSV</a>
+  {% if f.group %}<a href="{{ url_for('group_statement', gid=f.group|int, **f) }}" target="_blank">Group statement PDF</a>{% endif %}
+</form>
+
+<form method="post" action="{{ url_for('set_paid') }}" id="bulk">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <div class="bulk">
+    <span id="selcount">0 selected</span>
+    <label>Paid on <input type="date" name="paid_date"></label>
+    <button name="paid" value="1">Mark paid</button>
+    <button name="paid" value="0" class="secondary">Mark unpaid</button>
+  </div>
+</form>
+
+<table class="grid">
+  <thead><tr>
+    <th><input type="checkbox" id="all" aria-label="Select all"></th>
+    <th>Month</th><th>Invoice</th><th>Company</th><th class="num">Amount</th><th>Status</th><th>Note</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="{{ 'is-paid' if r.paid }}">
+      <td><input type="checkbox" form="bulk" name="invoice_no" value="{{ r.invoice_no }}" class="pick"></td>
+      <td>{{ r.month|month_name }}</td>
+      <td><a href="{{ url_for('invoice_pdf', invoice_no=r.invoice_no) }}" target="_blank">{{ r.invoice_no }}</a></td>
+      <td><a href="{{ url_for('invoices', client=r.client_tag) }}">{{ r.client_name }}</a></td>
+      <td class="num">{{ r.total_cents|money }}</td>
+      <td>
+        <form method="post" action="{{ url_for('set_paid') }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="back" value="{{ request.full_path }}">
+          <input type="hidden" name="invoice_no" value="{{ r.invoice_no }}">
+          {% if r.paid %}
+            <span class="badge ok" title="Paid on {{ r.paid_date }}">Paid {{ r.paid_date }}</span>
+            <button name="paid" value="0" class="link small">undo</button>
+          {% else %}
+            <span class="badge due">Unpaid</span>
+            <button name="paid" value="1" class="link small">mark paid</button>
+          {% endif %}
+        </form>
+      </td>
+      <td>
+        <form method="post" action="{{ url_for('set_note', invoice_no=r.invoice_no) }}" class="inline note">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="back" value="{{ request.full_path }}">
+          <input name="note" value="{{ r.note or '' }}" placeholder="Add note" aria-label="Note for {{ r.invoice_no }}">
+        </form>
+      </td>
+      <td><a href="{{ url_for('invoice_pdf', invoice_no=r.invoice_no, download=1) }}" title="Download PDF">⬇</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="8" class="empty">No invoices match these filters.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  const picks = [...document.querySelectorAll('.pick')], all = document.getElementById('all'),
+        cnt = document.getElementById('selcount');
+  const upd = () => cnt.textContent = picks.filter(p => p.checked).length + ' selected';
+  picks.forEach(p => p.addEventListener('change', upd));
+  all.addEventListener('change', () => { picks.forEach(p => p.checked = all.checked); upd(); });
+</script>
+{% endblock %}

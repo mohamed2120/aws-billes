@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+{% block body %}
+<h1>Groups</h1>
+<p class="muted">Put several companies under one name to see their combined total and print one statement for all of them.</p>
+
+<div class="groups">
+{% for x in groups %}
+  <section class="group">
+    <header>
+      <h2><a href="{{ url_for('invoices', group=x.g.id) }}">{{ x.g.name }}</a></h2>
+      <div class="gtot">
+        <span>Invoiced <b>{{ x.t.total|money }}</b></span>
+        <span>Paid <b>{{ x.t.paid|money }}</b></span>
+        <span class="due-text">Unpaid <b>{{ x.t.unpaid|money }}</b></span>
+      </div>
+    </header>
+    <p>{% for m in x.members %}<span class="chip">{{ m.client_name or m.client_tag }}</span>{% else %}<span class="muted">No companies yet</span>{% endfor %}</p>
+    <div class="actions">
+      <a href="{{ url_for('invoices', group=x.g.id) }}">View invoices</a>
+      <a href="{{ url_for('group_statement', gid=x.g.id) }}" target="_blank">Statement PDF (all)</a>
+      <a href="{{ url_for('group_statement', gid=x.g.id, status='unpaid') }}" target="_blank">Statement PDF (unpaid)</a>
+      <details>
+        <summary>Edit</summary>
+        <form method="post" action="{{ url_for('save_group') }}" class="gform">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="id" value="{{ x.g.id }}">
+          <label>Name <input name="name" value="{{ x.g.name }}" required></label>
+          {% set mine = x.members|map(attribute='client_tag')|list %}
+          <div class="checks">{% for c in clients %}
+            <label><input type="checkbox" name="members" value="{{ c.client_tag }}" {{ 'checked' if c.client_tag in mine }}> {{ c.client_name }}</label>
+          {% endfor %}</div>
+          <button class="primary">Save</button>
+        </form>
+        <form method="post" action="{{ url_for('delete_group', gid=x.g.id) }}" onsubmit="return confirm('Delete group {{ x.g.name }}? Invoices are kept.')">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="danger">Delete group</button>
+        </form>
+      </details>
+    </div>
+  </section>
+{% endfor %}
+</div>
+
+<section class="group new">
+  <h2>New group</h2>
+  <form method="post" action="{{ url_for('save_group') }}" class="gform">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name <input name="name" placeholder="e.g. Infinity Group" required></label>
+    <div class="checks">{% for c in clients %}
+      <label><input type="checkbox" name="members" value="{{ c.client_tag }}"> {{ c.client_name }}</label>
+    {% endfor %}</div>
+    <button class="primary">Create group</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,13 @@
+services:
+  aws-billing:
+    build: .
+    image: aws-billing-dashboard
+    container_name: aws-billing
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"   # owner of ./data on the NAS (run `id` there)
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file: .env
+    volumes:
+      - ./data:/data                          # billing.db + invoices/ live here
+      - ./config.json:/app/config.json:ro     # edit client names without rebuilding

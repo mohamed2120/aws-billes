@@ -1,0 +1,97 @@
+:root {
+  --brand: #007567; --brand-dark: #005a4f; --accent: #ff7b00;
+  --ink: #1d2733; --muted: #6b7785; --line: #e3e7eb; --bg: #f6f8f9;
+  --ok: #0f7b4f; --ok-bg: #e3f4ec; --due: #b4471a; --due-bg: #fdeee5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+a { color: var(--brand); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 { font-size: 22px; margin: 4px 0 14px; }
+h2 { font-size: 16px; margin: 0; }
+.muted { color: var(--muted); }
+code { background: #eef1f3; padding: 1px 4px; border-radius: 3px; }
+
+.top { display: flex; align-items: center; gap: 28px; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 28px; position: sticky; top: 0; z-index: 5; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; }
+.brand img { height: 30px; }
+.brand span { border-left: 1px solid var(--line); padding-left: 10px; }
+.top nav { display: flex; gap: 4px; flex: 1; }
+.top nav a { padding: 6px 12px; border-radius: 6px; color: var(--ink); }
+.top nav a.on { background: var(--brand); color: #fff; }
+.top nav a:hover { text-decoration: none; background: #eef3f2; }
+.top nav a.on:hover { background: var(--brand-dark); }
+.logout { display: flex; align-items: center; gap: 8px; }
+.who { color: var(--muted); }
+main { max-width: 1280px; margin: 0 auto; padding: 22px 28px 60px; }
+
+button { font: inherit; cursor: pointer; border: 1px solid var(--brand); background: #fff; color: var(--brand); padding: 6px 12px; border-radius: 6px; }
+button.primary { background: var(--brand); color: #fff; }
+button.primary:hover { background: var(--brand-dark); }
+button.secondary { border-color: var(--line); color: var(--ink); }
+button.danger { border-color: #d9534f; color: #c0392b; margin-top: 8px; }
+button.link { border: 0; background: none; padding: 0; color: var(--brand); }
+button.link:hover { text-decoration: underline; }
+button.small { font-size: 12px; }
+input, select { font: inherit; padding: 5px 8px; border: 1px solid #cfd6dc; border-radius: 6px; background: #fff; }
+
+.flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; background: var(--ok-bg); color: var(--ok); }
+.flash.error { background: var(--due-bg); color: var(--due); }
+
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; border-top: 4px solid var(--brand); }
+.card span { color: var(--muted); display: block; }
+.card b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.card small { display: block; color: var(--muted); }
+.card.ok { border-top-color: var(--ok); }
+.card.due { border-top-color: var(--accent); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.filters label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.filters .right { margin-left: auto; }
+.bulk { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; color: var(--muted); }
+
+.grid { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.grid th, .grid td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.grid th { background: #fafbfc; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.grid tbody tr:hover { background: #fafcfc; }
+.grid tfoot td { font-weight: 700; background: #fafbfc; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.empty { text-align: center !important; color: var(--muted); padding: 30px !important; }
+.inline { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.note input { border-color: transparent; background: transparent; width: 180px; }
+.note input:hover, .note input:focus { border-color: #cfd6dc; background: #fff; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.due { background: var(--due-bg); color: var(--due); }
+.due-text, .due-text a { color: var(--due); }
+
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.group { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+.group header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.gtot { display: flex; gap: 14px; color: var(--muted); }
+.gtot b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.gtot .due-text b { color: var(--due); }
+.chip { display: inline-block; background: #eef3f2; color: var(--brand-dark); padding: 2px 10px; border-radius: 12px; margin: 0 6px 6px 0; font-size: 13px; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
+.actions details { width: 100%; }
+.actions summary { cursor: pointer; color: var(--brand); }
+.gform { display: grid; gap: 10px; margin-top: 10px; }
+.gform > label { display: flex; align-items: center; gap: 8px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; }
+.group.new { max-width: 760px; }
+
+.login { max-width: 340px; margin: 12vh auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 30px; text-align: center; }
+.login img { height: 48px; }
+.login h1 { margin: 10px 0 20px; }
+.login form { display: grid; gap: 12px; text-align: left; }
+.login label { display: grid; gap: 4px; color: var(--muted); }
+.login button { margin-top: 6px; padding: 9px; }
+
+@media (max-width: 800px) {
+  .top { flex-wrap: wrap; padding: 10px 14px; }
+  main { padding: 14px; }
+  .cards { grid-template-columns: 1fr; }
+  .groups { grid-template-columns: 1fr; }
+}
+.gform button { justify-self: start; }

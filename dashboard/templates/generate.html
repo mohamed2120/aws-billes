@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Generate{% endblock %}
+{% block body %}
+<h1>Generate invoices</h1>
+<p>Automatic run: <b>{{ schedule }}</b>. It invoices the previous month.</p>
+{% if not aws_ready %}<div class="flash error">No AWS credentials are set in this container, so generating will fail. Add the billing keys to <code>.env</code>.</div>{% endif %}
+
+<form method="post" class="filters">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Month <input type="month" name="month" value="{{ last_month }}" required></label>
+  <button class="primary" onclick="this.textContent='Generating…'">Generate now</button>
+  <span class="muted">Re-running a month refreshes amounts and PDFs; paid status and notes are kept.</span>
+</form>
+
+<form method="post" action="{{ url_for('sync') }}" class="filters">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="secondary">Re-read invoices folder</button>
+  <span class="muted">Use after copying invoices into the folder by hand.</span>
+</form>
+
+<h2>Recent runs</h2>
+<table class="grid">
+  <thead><tr><th>When</th><th>Month</th><th>Trigger</th><th>Result</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+    <tr><td>{{ r.started_at.replace('T', ' ') }}</td><td>{{ r.month }}</td><td>{{ r.trigger }}</td>
+      <td><span class="badge {{ 'ok' if r.status == 'ok' else 'due' }}">{{ r.status }}</span></td><td>{{ r.message }}</td></tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No runs yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Companies{% endblock %}
+{% block body %}
+<h1>Companies</h1>
+<table class="grid">
+  <thead><tr><th>Company</th><th>Groups</th><th class="num">Invoices</th><th>Last month</th>
+    <th class="num">Invoiced</th><th class="num">Paid</th><th class="num">Unpaid</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{{ url_for('invoices', client=r.client_tag) }}">{{ r.client_name }}</a></td>
+      <td class="muted">{{ r.groups or '' }}</td>
+      <td class="num">{{ r.n }}</td>
+      <td>{{ r.last_month|month_name }}</td>
+      <td class="num">{{ r.total|money }}</td>
+      <td class="num">{{ r.paid|money }}</td>
+      <td class="num {{ 'due-text' if r.total - r.paid > 0 }}">
+        {% if r.total - r.paid > 0 %}<a href="{{ url_for('invoices', client=r.client_tag, status='unpaid') }}">{{ (r.total - r.paid)|money }}</a> <small>({{ r.unpaid_count }})</small>{% else %}0.00{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="4">Total ({{ currency }})</td><td class="num">{{ grand.total|money }}</td>
+    <td class="num">{{ grand.paid|money }}</td><td class="num">{{ (grand.total - grand.paid)|money }}</td></tr></tfoot>
+</table>
+{% endblock %}

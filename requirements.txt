@@ -1,3 +1,7 @@
 boto3
 reportlab
 svglib
+flask
+gunicorn
+apscheduler>=3.10,<4
+tzdata

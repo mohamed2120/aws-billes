@@ -1,4 +1,6 @@
 .venv/
 invoices/
 logs/
+data/
+.env
 __pycache__/

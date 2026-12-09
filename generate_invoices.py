@@ -14,6 +14,7 @@ Usage:
 import argparse
 import csv
 import json
+import os
 import sys
 from collections import defaultdict
 from datetime import date, timedelta
@@ -30,6 +31,20 @@ from svglib.svglib import svg2rlg
 
 ROOT = Path(__file__).resolve().parent
 CENT = Decimal("0.01")
+CONFIG_PATH = Path(os.environ.get("INVOICE_CONFIG", ROOT / "config.json"))
+INVOICES_DIR = Path(os.environ.get("INVOICES_DIR", ROOT / "invoices"))
+
+
+def load_config(path=None):
+    return json.loads(Path(path or CONFIG_PATH).read_text())
+
+
+def aws_session(cfg):
+    """Use access keys from the environment when present (Docker/NAS),
+    otherwise the named AWS profile (Mac)."""
+    if os.environ.get("AWS_ACCESS_KEY_ID"):
+        return boto3.Session()
+    return boto3.Session(profile_name=os.environ.get("AWS_PROFILE", cfg.get("aws_profile")))
 
 
 def load_logo(path, width):
@@ -59,7 +74,7 @@ def month_bounds(month: str | None):
 
 def fetch_costs(cfg, start, end):
     """Return ({client: {service: Decimal}}, {service: Decimal untagged}, estimated)."""
-    ce = boto3.Session(profile_name=cfg["aws_profile"]).client("ce", region_name="us-east-1")
+    ce = aws_session(cfg).client("ce", region_name="us-east-1")
     tag_key = cfg["tag_key"]
     aliases = cfg.get("aliases", {})
     per_client = defaultdict(lambda: defaultdict(Decimal))
@@ -104,7 +119,7 @@ def allocate_lightsail(cfg, start, end, per_client, untagged):
     owners = ls.get("clients", [])
     if not owners:
         return []
-    ce = boto3.Session(profile_name=cfg["aws_profile"]).client("ce", region_name="us-east-1")
+    ce = aws_session(cfg).client("ce", region_name="us-east-1")
     resp = ce.get_cost_and_usage(
         TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
         Granularity="MONTHLY", Metrics=["UnblendedCost", "UsageQuantity"],
@@ -210,17 +225,12 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
     return total
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--month", help="YYYY-MM (default: previous month)")
-    ap.add_argument("--config", default=str(ROOT / "config.json"))
-    ap.add_argument("--out", default=str(ROOT / "invoices"))
-    args = ap.parse_args()
-
-    cfg = json.loads(Path(args.config).read_text())
-    start, end = month_bounds(args.month)
+def generate(month=None, cfg=None, out=None):
+    """Generate one month's invoices. Returns {"month", "invoices", "untagged_total"}."""
+    cfg = cfg or load_config()
+    start, end = month_bounds(month)
     ym = f"{start:%Y-%m}"
-    base = Path(args.out)
+    base = Path(out or INVOICES_DIR)
     reports = base / "_reports" / ym
     reports.mkdir(parents=True, exist_ok=True)
     issue_date = date.today()
@@ -272,6 +282,19 @@ def main():
     print(f"Untagged (not invoiced): {money(sum(untagged.values(), Decimal('0')))} {cfg['currency']}")
     if estimated:
         print("WARNING: AWS still marks this period as estimated.", file=sys.stderr)
+    return {"month": ym, "estimated": estimated,
+            "invoices": [dict(zip(("client_tag", "client_name", "invoice_no", "total", "file"), r))
+                         for r in summary],
+            "untagged_total": money(sum(untagged.values(), Decimal("0")))}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--month", help="YYYY-MM (default: previous month)")
+    ap.add_argument("--config", default=str(CONFIG_PATH))
+    ap.add_argument("--out", default=str(INVOICES_DIR))
+    args = ap.parse_args()
+    generate(args.month, load_config(args.config), args.out)
 
 
 if __name__ == "__main__":
