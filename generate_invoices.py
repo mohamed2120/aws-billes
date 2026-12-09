@@ -7,10 +7,12 @@ Layout:
     invoices/_reports/YYYY-MM/summary.csv         all invoices of the month
     invoices/_reports/YYYY-MM/untagged_costs.csv  costs not invoiced, by service
     invoices/_reports/YYYY-MM/untagged_by_project.csv  costs not invoiced, by Project tag
+    invoices/_reports/YYYY-MM/other_summary.csv  non-AWS charges (config "other_charges")
 
 Usage:
     .venv/bin/python generate_invoices.py              # previous month
     .venv/bin/python generate_invoices.py --month 2026-11
+    .venv/bin/python generate_invoices.py --other         # only the "other_charges" invoices
 """
 import argparse
 import csv
@@ -278,7 +280,7 @@ SERVICE_NAMES = {"AmazonWorkMail": "Amazon WorkMail", "AmazonCloudWatch": "Amazo
 
 
 def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, estimated, allocated=False,
-              projects=(), extra_notes=()):
+              projects=(), extra_notes=(), note_text=""):
     seller = cfg["seller"]
     client = cfg.get("clients", {}).get(client_key, {})
     client_name = client.get("name", client_key)
@@ -328,8 +330,8 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
         ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     story += [t, Spacer(1, 8 * mm)]
-    note = (f"Charges are Amazon Web Services usage for resources tagged "
-            f"<i>{cfg['tag_key']}={client_key}</i>, passed through at cost.")
+    note = note_text or (f"Charges are Amazon Web Services usage for resources tagged "
+                         f"<i>{cfg['tag_key']}={client_key}</i>, passed through at cost.")
     if projects:
         note += (" Also includes resources with no client tag that are tagged "
                  + ", ".join(f"<i>Project={p}</i>" for p in projects) + ".")
@@ -344,6 +346,41 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
     story.append(Paragraph(note, small))
     doc.build(story)
     return total
+
+
+def generate_other(cfg, ym, base, issue_date=None):
+    """Invoices for non-AWS charges dated in month `ym` (config "other_charges"),
+    one per charge, listed in _reports/ym/other_summary.csv."""
+    base = Path(base)
+    issue_date = issue_date or date.today()
+    rows = []
+    for ch in cfg.get("other_charges", []):
+        if not ch["date"].startswith(ym):
+            continue
+        key = ch["client"]
+        paid_on = date.fromisoformat(ch["date"])
+        y, m = divmod(paid_on.month - 1 + int(ch.get("period_months", 1)), 12)
+        period_end = date(paid_on.year + y, m + 1, min(paid_on.day, 28))
+        inv_no = f"{ch['prefix']}-{paid_on:%Y%m}-{key.upper()}"
+        client_dir = base / key
+        client_dir.mkdir(parents=True, exist_ok=True)
+        pdf = client_dir / f"{inv_no}.pdf"
+        amount = money(Decimal(str(ch["amount"])))
+        total = build_pdf(pdf, cfg, key, [(ch["description"], amount)], inv_no, paid_on, period_end,
+                          issue_date, False, note_text=ch.get("note", ""))
+        name = cfg.get("clients", {}).get(key, {}).get("name", key)
+        rows.append((key, name, inv_no, total, str(pdf.relative_to(base))))
+        print(f"  {inv_no:<40} {total:>10,.2f} {cfg['currency']}  (other charge)")
+    summary = base / "_reports" / ym / "other_summary.csv"
+    if rows:
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        with open(summary, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["client_tag", "client_name", "invoice_no", f"total_{cfg['currency']}", "file"])
+            w.writerows(rows)
+    elif summary.exists():
+        summary.unlink()
+    return rows
 
 
 def generate(month=None, cfg=None, out=None):
@@ -418,6 +455,8 @@ def generate(month=None, cfg=None, out=None):
     if abs(gap) > Decimal("0.05"):
         print(f"  WARNING: project split differs from untagged total by {money(gap)}", file=sys.stderr)
 
+    generate_other(cfg, ym, base, issue_date)
+
     print(f"\n{len(summary)} invoices for {ym} in {base}/<client>/")
     print(f"Reports: {reports}")
     print(f"Untagged (not invoiced): {money(sum(untagged.values(), Decimal('0')))} {cfg['currency']}")
@@ -434,8 +473,15 @@ def main():
     ap.add_argument("--month", help="YYYY-MM (default: previous month)")
     ap.add_argument("--config", default=str(CONFIG_PATH))
     ap.add_argument("--out", default=str(INVOICES_DIR))
+    ap.add_argument("--other", action="store_true",
+                    help='only (re)build the "other_charges" invoices, for every month they cover')
     args = ap.parse_args()
-    generate(args.month, load_config(args.config), args.out)
+    cfg = load_config(args.config)
+    if args.other:
+        for ym in sorted({c["date"][:7] for c in cfg.get("other_charges", [])}):
+            generate_other(cfg, ym, args.out)
+        return
+    generate(args.month, cfg, args.out)
 
 
 if __name__ == "__main__":

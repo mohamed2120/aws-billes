@@ -67,7 +67,8 @@ def sync_from_reports(invoices_dir: Path) -> int:
     Amounts and names are refreshed; paid status, date and note are kept."""
     n = 0
     with connect() as con:
-        for summary in sorted((invoices_dir / "_reports").glob("*/summary.csv")):
+        reports = invoices_dir / "_reports"
+        for summary in sorted([*reports.glob("*/summary.csv"), *reports.glob("*/other_summary.csv")]):
             month = summary.parent.name
             with open(summary, newline="") as f:
                 for row in csv.DictReader(f):

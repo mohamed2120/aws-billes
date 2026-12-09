@@ -69,5 +69,15 @@
     }
   ],
   "skip_clients": [],
-  "min_invoice_total": 0.01
+  "min_invoice_total": 0.01,
+  "other_charges": [
+    {
+      "client": "drytech",
+      "prefix": "CLAUDE",
+      "date": "2026-12-05",
+      "amount": 201.25,
+      "description": "Claude Team plan, 3 seats (Anthropic), 1 month",
+      "note": "Claude Team plan subscription paid to Anthropic on 05 Dec 2026, passed through at cost in USD."
+    }
+  ]
 }

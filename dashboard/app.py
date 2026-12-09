@@ -342,7 +342,8 @@ def charts():
         untagged = untagged_by_month()
         all_rows = query_invoices({})
         ms = sorted(untagged)
-        billed = [sum(r["total_cents"] for r in all_rows if r["month"] == m) / 100 for m in ms]
+        billed = [sum(r["total_cents"] for r in all_rows
+                      if r["month"] == m and r["invoice_no"].startswith("AWS-")) / 100 for m in ms]
         series = [("Client invoices", BILLED_C, billed)]
         project_cols = []
         for key, name, colour in PROJECT_SERIES:
