@@ -73,6 +73,114 @@
   "other_charges": [
     {
       "client": "drytech",
+      "prefix": "MS",
+      "date": "2026-01-31",
+      "period": [
+        "2026-01-01",
+        "2026-01-31"
+      ],
+      "lines": [
+        {
+          "description": "Microsoft 365, Microsoft bill G137470133 (28 Jan 2026)",
+          "amount": 171.0
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G137472144 (28 Jan 2026, credit)",
+          "amount": -171.0
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G137623196 (29 Jan 2026)",
+          "amount": 684.0
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G137760987 (30 Jan 2026)",
+          "amount": 170.53
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G137840729 (31 Jan 2026)",
+          "amount": 54.72
+        }
+      ],
+      "note": "Microsoft 365 charges paid by ServiceAMX to Microsoft, passed through at cost in USD. Each line is one Microsoft bill."
+    },
+    {
+      "client": "drytech",
+      "prefix": "MS",
+      "date": "2026-02-02",
+      "period": [
+        "2026-02-01",
+        "2026-02-28"
+      ],
+      "lines": [
+        {
+          "description": "Microsoft 365, Microsoft bill G138007588 (2 Feb 2026)",
+          "amount": 8.21
+        }
+      ],
+      "note": "Microsoft 365 charges paid by ServiceAMX to Microsoft, passed through at cost in USD. Each line is one Microsoft bill."
+    },
+    {
+      "client": "drytech",
+      "prefix": "MS",
+      "date": "2026-03-13",
+      "period": [
+        "2026-03-01",
+        "2026-03-31"
+      ],
+      "lines": [
+        {
+          "description": "Microsoft 365, Microsoft bill G144162515 (2 Mar 2026)",
+          "amount": 0.52
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G144069039 (4 Mar 2026)",
+          "amount": 155.08
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G144319527 (5 Mar 2026)",
+          "amount": 49.77
+        },
+        {
+          "description": "Microsoft 365, Microsoft bill G146691301 (13 Mar 2026)",
+          "amount": 48.58
+        }
+      ],
+      "note": "Microsoft 365 charges paid by ServiceAMX to Microsoft, passed through at cost in USD. Each line is one Microsoft bill."
+    },
+    {
+      "client": "drytech",
+      "prefix": "MS",
+      "date": "2026-07-29",
+      "period": [
+        "2026-07-01",
+        "2026-07-31"
+      ],
+      "lines": [
+        {
+          "description": "Microsoft 365, Microsoft bill G173960669 (29 Jul 2026)",
+          "amount": 27.89
+        }
+      ],
+      "note": "Microsoft 365 charges paid by ServiceAMX to Microsoft, passed through at cost in USD. Each line is one Microsoft bill."
+    },
+    {
+      "client": "drytech",
+      "prefix": "MS",
+      "date": "2026-08-19",
+      "period": [
+        "2026-08-01",
+        "2026-08-31"
+      ],
+      "lines": [
+        {
+          "description": "Microsoft 365, Microsoft bill G178789049 (19 Aug 2026)",
+          "amount": 24.74
+        }
+      ],
+      "note": "Microsoft 365 charges paid by ServiceAMX to Microsoft, passed through at cost in USD. Each line is one Microsoft bill."
+    },
+    {
+      "client": "drytech",
       "prefix": "CLAUDE",
       "date": "2026-12-05",
       "amount": 201.25,

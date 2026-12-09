@@ -359,14 +359,19 @@ def generate_other(cfg, ym, base, issue_date=None):
             continue
         key = ch["client"]
         paid_on = date.fromisoformat(ch["date"])
-        y, m = divmod(paid_on.month - 1 + int(ch.get("period_months", 1)), 12)
-        period_end = date(paid_on.year + y, m + 1, min(paid_on.day, 28))
+        if "period" in ch:  # explicit [first day, last day]
+            period_start = date.fromisoformat(ch["period"][0])
+            period_end = date.fromisoformat(ch["period"][1]) + timedelta(days=1)
+        else:  # paid_on for period_months (default 1)
+            y, m = divmod(paid_on.month - 1 + int(ch.get("period_months", 1)), 12)
+            period_start, period_end = paid_on, date(paid_on.year + y, m + 1, min(paid_on.day, 28))
         inv_no = f"{ch['prefix']}-{paid_on:%Y%m}-{key.upper()}"
         client_dir = base / key
         client_dir.mkdir(parents=True, exist_ok=True)
         pdf = client_dir / f"{inv_no}.pdf"
-        amount = money(Decimal(str(ch["amount"])))
-        total = build_pdf(pdf, cfg, key, [(ch["description"], amount)], inv_no, paid_on, period_end,
+        items = ch.get("lines") or [{"description": ch["description"], "amount": ch["amount"]}]
+        lines = [(i["description"], money(Decimal(str(i["amount"])))) for i in items]
+        total = build_pdf(pdf, cfg, key, lines, inv_no, period_start, period_end,
                           issue_date, False, note_text=ch.get("note", ""))
         name = cfg.get("clients", {}).get(key, {}).get("name", key)
         rows.append((key, name, inv_no, total, str(pdf.relative_to(base))))
