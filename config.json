@@ -58,6 +58,16 @@
     "_note": "Costs with no Client tag but this Project tag are invoiced to the client. Project tags exist from Sept 2026.",
     "unknown": "blahdwd"
   },
+  "fixed_monthly": [
+    {
+      "client": "blahdwd",
+      "service": "AmazonWorkMail",
+      "amount": 12.0,
+      "from": "2026-07",
+      "until": "2026-09",
+      "note": "Amazon WorkMail mailbox at 12.00 per month (before AWS tagged it, part of the account's WorkMail bill)."
+    }
+  ],
   "skip_clients": [],
   "min_invoice_total": 0.01
 }

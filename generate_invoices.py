@@ -138,6 +138,28 @@ def allocate_project_tags(cfg, start, end, per_client, untagged):
     return sorted(got)
 
 
+def apply_fixed_monthly(cfg, ym, per_client, untagged):
+    """Known costs AWS has no tag for (config fixed_monthly): bring the client's
+    line for that service up to the agreed monthly amount, taking the difference
+    from the month's untagged cost of the same service (never more than it).
+    Returns {client: [notes]} for the invoice text."""
+    notes = {}
+    for rule in cfg.get("fixed_monthly", []):
+        if not (rule["from"] <= ym <= rule.get("until", "9999-12")):
+            continue
+        client, service = rule["client"], rule["service"]
+        want = Decimal(str(rule["amount"]))
+        have = per_client.get(client, {}).get(service, Decimal("0"))
+        add = min(want - have, max(untagged.get(service, Decimal("0")), Decimal("0")))
+        if add <= Decimal("0.004"):
+            continue
+        per_client[client][service] += add
+        untagged[service] -= add
+        notes.setdefault(client, []).append(rule.get("note", f"{service}: {want} per month as agreed."))
+        print(f"  fixed: {service} +${money(add)} -> {client} (agreed {want}/month)")
+    return notes
+
+
 def allocate_lightsail(cfg, start, end, per_client, untagged):
     """Every Lightsail cost belongs to the clients that own one server each.
     Split the month's untagged Lightsail cost equally among them:
@@ -201,7 +223,7 @@ SERVICE_NAMES = {"AmazonWorkMail": "Amazon WorkMail", "AmazonCloudWatch": "Amazo
 
 
 def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, estimated, allocated=False,
-              projects=()):
+              projects=(), extra_notes=()):
     seller = cfg["seller"]
     client = cfg.get("clients", {}).get(client_key, {})
     client_name = client.get("name", client_key)
@@ -256,6 +278,8 @@ def build_pdf(path, cfg, client_key, lines, inv_no, start, end, issue_date, esti
     if projects:
         note += (" Also includes resources with no client tag that are tagged "
                  + ", ".join(f"<i>Project={p}</i>" for p in projects) + ".")
+    for n in extra_notes:
+        note += " " + n
     if allocated:
         note += (" Lightsail costs AWS did not tag to a client (server hours before the tag "
                  "was recorded, and snapshot storage) are shared equally between the "
@@ -280,6 +304,7 @@ def generate(month=None, cfg=None, out=None):
     per_client, untagged, estimated = fetch_costs(cfg, start, end)
     allocated = set(allocate_lightsail(cfg, start, end, per_client, untagged))
     by_project = set(allocate_project_tags(cfg, start, end, per_client, untagged))
+    fixed_notes = apply_fixed_monthly(cfg, ym, per_client, untagged)
     client_projects = {}
     for proj, cl in cfg.get("project_to_client", {}).items():
         if not proj.startswith("_"):
@@ -303,7 +328,7 @@ def generate(month=None, cfg=None, out=None):
         client_dir.mkdir(parents=True, exist_ok=True)
         pdf = client_dir / f"{inv_no}.pdf"
         build_pdf(pdf, cfg, key, lines, inv_no, start, end, issue_date, estimated, key in allocated,
-                  client_projects.get(key, []) if key in by_project else [])
+                  client_projects.get(key, []) if key in by_project else [], fixed_notes.get(key, []))
         name = cfg.get("clients", {}).get(key, {}).get("name", key)
         summary.append((key, name, inv_no, total, str(pdf.relative_to(base))))
         flag = "" if key in known else "   <-- new tag value, add it to config.json clients"
