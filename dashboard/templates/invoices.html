@@ -34,6 +34,8 @@
     <label>Paid on <input type="date" name="paid_date"></label>
     <button name="paid" value="1">Mark paid</button>
     <button name="paid" value="0" class="secondary">Mark unpaid</button>
+    <button type="submit" class="secondary" id="stmt" formaction="{{ url_for('selected_statement') }}"
+            formtarget="_blank" disabled>Statement PDF (selected)</button>
   </div>
 </form>
 
@@ -82,7 +84,12 @@
 <script>
   const picks = [...document.querySelectorAll('.pick')], all = document.getElementById('all'),
         cnt = document.getElementById('selcount');
-  const upd = () => cnt.textContent = picks.filter(p => p.checked).length + ' selected';
+  const stmt = document.getElementById('stmt');
+  const upd = () => {
+    const n = picks.filter(p => p.checked).length;
+    cnt.textContent = n + ' selected';
+    stmt.disabled = n === 0;
+  };
   picks.forEach(p => p.addEventListener('change', upd));
   all.addEventListener('change', () => { picks.forEach(p => p.checked = all.checked); upd(); });
 </script>

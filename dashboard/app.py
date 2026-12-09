@@ -443,6 +443,39 @@ def group_statement(gid):
                      as_attachment=request.args.get("download") == "1")
 
 
+@app.route("/invoices/statement.pdf", methods=["POST"])
+@login_required
+def selected_statement():
+    """Statement PDF for the invoices ticked on the Invoices page."""
+    nos = request.form.getlist("invoice_no")
+    if not nos:
+        abort(400, "Tick at least one invoice first.")
+    with db.connect() as con:
+        rows = con.execute(f"SELECT * FROM invoices WHERE invoice_no IN ({','.join('?' * len(nos))})",
+                           nos).fetchall()
+    if not rows:
+        abort(404)
+    tags = {r["client_tag"] for r in rows}
+    account = None
+    if len(tags) == 1:
+        account = rows[0]["client_name"]
+    else:  # a group holding exactly these companies names the account
+        with db.connect() as con:
+            for g in con.execute("SELECT * FROM groups ORDER BY name"):
+                members = {m[0] for m in con.execute(
+                    "SELECT client_tag FROM group_members WHERE group_id=?", (g["id"],))}
+                if members and tags <= members:
+                    account = g["name"]
+                    break
+    if not account:
+        names = sorted({r["client_name"] for r in rows})
+        account = ", ".join(names) if len(names) <= 3 else "Selected invoices"
+    pdf = build_statement(gen.load_config(), account, rows, {})
+    name = "".join(c if c.isalnum() else "-" for c in account).strip("-")[:60]
+    return send_file(io.BytesIO(pdf), mimetype="application/pdf",
+                     download_name=f"Statement-{name}.pdf")
+
+
 # ---------- generation ----------
 def run_generation(month, trigger):
     if not gen_lock.acquire(blocking=False):

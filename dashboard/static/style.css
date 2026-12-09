@@ -116,3 +116,5 @@ input, select { font: inherit; padding: 5px 8px; border: 1px solid #cfd6dc; bord
 .panel details .grid { margin-top: 8px; }
 .tip { position: fixed; z-index: 20; pointer-events: none; background: #191919; color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px; white-space: nowrap; }
 @media (max-width: 800px) { .kpis { grid-template-columns: 1fr 1fr; } .hero { grid-column: 1 / -1; } }
+
+button:disabled { opacity: .45; cursor: not-allowed; }
