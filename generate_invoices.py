@@ -5,7 +5,8 @@ for a given month, plus a summary CSV and a report of untagged costs.
 Layout:
     invoices/<client>/AWS-YYYYMM-<CLIENT>.pdf     every invoice for that client
     invoices/_reports/YYYY-MM/summary.csv         all invoices of the month
-    invoices/_reports/YYYY-MM/untagged_costs.csv  costs not invoiced
+    invoices/_reports/YYYY-MM/untagged_costs.csv  costs not invoiced, by service
+    invoices/_reports/YYYY-MM/untagged_by_project.csv  costs not invoiced, by Project tag
 
 Usage:
     .venv/bin/python generate_invoices.py              # previous month
@@ -108,7 +109,55 @@ def fetch_costs(cfg, start, end):
     return per_client, untagged, estimated
 
 
-def allocate_project_tags(cfg, start, end, per_client, untagged):
+NO_PROJECT = "(no project tag)"
+
+
+class ProjectLedger:
+    """Not-invoiced cost per (Project tag, service), kept in step with every
+    cost the allocation rules move onto a client invoice."""
+
+    def __init__(self, cfg, start, end):
+        self.b = defaultdict(Decimal)
+        ce = aws_session(cfg).client("ce", region_name="us-east-1")
+        token = None
+        while True:
+            kw = dict(TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+                      Granularity="MONTHLY", Metrics=["UnblendedCost"],
+                      Filter={"Tags": {"Key": cfg["tag_key"], "MatchOptions": ["ABSENT"]}},
+                      GroupBy=[{"Type": "TAG", "Key": "Project"}, {"Type": "DIMENSION", "Key": "SERVICE"}])
+            if token:
+                kw["NextPageToken"] = token
+            resp = ce.get_cost_and_usage(**kw)
+            for period in resp["ResultsByTime"]:
+                for g in period["Groups"]:
+                    proj = g["Keys"][0].split("$", 1)[1].strip().lower() or NO_PROJECT
+                    self.b[(proj, g["Keys"][1])] += Decimal(g["Metrics"]["UnblendedCost"]["Amount"])
+            token = resp.get("NextPageToken")
+            if not token:
+                break
+
+    def take(self, service, amount, prefer=()):
+        """Remove `amount` of `service`, from the preferred projects first."""
+        order = [p.lower() for p in prefer] + [NO_PROJECT] + sorted(p for p, s in self.b if s == service)
+        seen = set()
+        for proj in order:
+            if amount <= 0 or proj in seen:
+                continue
+            seen.add(proj)
+            have = self.b.get((proj, service), Decimal("0"))
+            if have > 0:
+                d = min(have, amount)
+                self.b[(proj, service)] -= d
+                amount -= d
+
+    def by_project(self):
+        out = defaultdict(Decimal)
+        for (proj, _), v in self.b.items():
+            out[proj] += v
+        return out
+
+
+def allocate_project_tags(cfg, start, end, per_client, untagged, ledger=None):
     """Costs with no Client tag but a Project tag that config maps to a client
     (project_to_client, e.g. {"unknown": "blahdwd"}) go on that client's invoice.
     Returns the clients that received costs this way."""
@@ -133,12 +182,14 @@ def allocate_project_tags(cfg, start, end, per_client, untagged):
             if client and amount:
                 per_client[client][service] += amount
                 untagged[service] -= amount
+                if ledger:
+                    ledger.take(service, amount, prefer=[project])
                 got.add(client)
                 print(f"  Project={project}: {service} ${money(amount)} -> {client}")
     return sorted(got)
 
 
-def apply_fixed_monthly(cfg, ym, per_client, untagged):
+def apply_fixed_monthly(cfg, ym, per_client, untagged, ledger=None):
     """Known costs AWS has no tag for (config fixed_monthly): bring the client's
     line for that service up to the agreed monthly amount, taking the difference
     from the month's untagged cost of the same service (never more than it).
@@ -155,12 +206,14 @@ def apply_fixed_monthly(cfg, ym, per_client, untagged):
             continue
         per_client[client][service] += add
         untagged[service] -= add
+        if ledger:
+            ledger.take(service, add, prefer=[NO_PROJECT])
         notes.setdefault(client, []).append(rule.get("note", f"{service}: {want} per month as agreed."))
         print(f"  fixed: {service} +${money(add)} -> {client} (agreed {want}/month)")
     return notes
 
 
-def allocate_lightsail(cfg, start, end, per_client, untagged):
+def allocate_lightsail(cfg, start, end, per_client, untagged, ledger=None):
     """Every Lightsail cost belongs to the clients that own one server each.
     Split the month's untagged Lightsail cost equally among them:
       - servers (BundleUsage) from before the Client tag existed, and
@@ -214,6 +267,8 @@ def allocate_lightsail(cfg, start, end, per_client, untagged):
         if other_cost:
             per_client[c]["Amazon Lightsail (other)"] += other_cost / n
     untagged["Amazon Lightsail"] -= total
+    if ledger:
+        ledger.take("Amazon Lightsail", total, prefer=[NO_PROJECT])
     print(f"  Lightsail: allocated untagged ${money(total)} (servers {money(server_cost)}, "
           f"snapshots {money(snap_cost)}, other {money(other_cost)}) equally to {n} clients")
     return owners
@@ -302,9 +357,10 @@ def generate(month=None, cfg=None, out=None):
     issue_date = date.today()
 
     per_client, untagged, estimated = fetch_costs(cfg, start, end)
-    allocated = set(allocate_lightsail(cfg, start, end, per_client, untagged))
-    by_project = set(allocate_project_tags(cfg, start, end, per_client, untagged))
-    fixed_notes = apply_fixed_monthly(cfg, ym, per_client, untagged)
+    ledger = ProjectLedger(cfg, start, end)
+    allocated = set(allocate_lightsail(cfg, start, end, per_client, untagged, ledger))
+    by_project = set(allocate_project_tags(cfg, start, end, per_client, untagged, ledger))
+    fixed_notes = apply_fixed_monthly(cfg, ym, per_client, untagged, ledger)
     client_projects = {}
     for proj, cl in cfg.get("project_to_client", {}).items():
         if not proj.startswith("_"):
@@ -349,6 +405,18 @@ def generate(month=None, cfg=None, out=None):
             if money(a) != 0:
                 w.writerow([s, money(a)])
         w.writerow(["TOTAL UNTAGGED", money(sum(untagged.values(), Decimal("0")))])
+
+    projects = ledger.by_project()
+    with open(reports / "untagged_by_project.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["project", f"amount_{cfg['currency']}"])
+        for p, a in sorted(projects.items(), key=lambda kv: -kv[1]):
+            if money(a) != 0:
+                w.writerow([p, money(a)])
+        w.writerow(["TOTAL UNTAGGED", money(sum(projects.values(), Decimal("0")))])
+    gap = sum(projects.values(), Decimal("0")) - sum(untagged.values(), Decimal("0"))
+    if abs(gap) > Decimal("0.05"):
+        print(f"  WARNING: project split differs from untagged total by {money(gap)}", file=sys.stderr)
 
     print(f"\n{len(summary)} invoices for {ym} in {base}/<client>/")
     print(f"Reports: {reports}")

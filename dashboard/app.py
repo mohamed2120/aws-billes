@@ -270,7 +270,15 @@ def clients():
 
 # ---------- charts ----------
 PAID_C, UNPAID_C = "#257de0", "#f47230"          # categorical slots 1-2 (validated pair)
-BILLED_C, UNTAGGED_C = "#00b894", "#f2a600"      # categorical slots 3-4 (validated pair)
+BILLED_C = "#00b894"                             # slot 3
+# AWS bill chart stacks slots 3-8 in palette order (validated as an adjacent set)
+PROJECT_SERIES = [  # (key in untagged_by_project.csv, legend name, colour)
+    ("(no project tag)", "No project tag", "#f2a600"),   # slot 4
+    ("pschola", "pschola", "#ee7fac"),                   # slot 5
+    ("flowx", "flowx", "#008a17"),                       # slot 6
+    ("serviceamx", "serviceamx", "#6a4ce2"),             # slot 7
+    ("_other", "Other projects", "#ec4647"),             # slot 8
+]
 
 
 def short_month(ym):
@@ -279,12 +287,26 @@ def short_month(ym):
 
 
 def untagged_by_month():
+    """{month: {project_key: amount}} of not-invoiced cost. Uses the per-project
+    report when present, else the month's total as "(no project tag)"."""
+    known = {k for k, _, _ in PROJECT_SERIES}
     out = {}
-    for f in sorted((INVOICES_DIR / "_reports").glob("*/untagged_costs.csv")):
-        with open(f, newline="") as fh:
-            for row in csv.reader(fh):
-                if row and row[0] == "TOTAL UNTAGGED":
-                    out[f.parent.name] = float(row[1])
+    for d in sorted(p for p in (INVOICES_DIR / "_reports").iterdir() if p.is_dir()):
+        byp, tot = d / "untagged_by_project.csv", d / "untagged_costs.csv"
+        parts = {}
+        if byp.exists():
+            with open(byp, newline="") as fh:
+                for row in list(csv.reader(fh))[1:]:
+                    if row and row[0] != "TOTAL UNTAGGED":
+                        key = row[0] if row[0] in known else "_other"
+                        parts[key] = parts.get(key, 0) + float(row[1])
+        elif tot.exists():
+            with open(tot, newline="") as fh:
+                for row in csv.reader(fh):
+                    if row and row[0] == "TOTAL UNTAGGED":
+                        parts["(no project tag)"] = float(row[1])
+        if parts:
+            out[d.name] = parts
     return out
 
 
@@ -315,25 +337,36 @@ def charts():
                                     "Invoiced per company, paid and unpaid", currency())
 
     aws_chart = aws_table = None
+    aws_series, aws_cols = [], []
     if not f["client"] and not f["group"]:
         untagged = untagged_by_month()
         all_rows = query_invoices({})
         ms = sorted(untagged)
         billed = [sum(r["total_cents"] for r in all_rows if r["month"] == m) / 100 for m in ms]
-        unt = [untagged[m] for m in ms]
-        aws_chart = ch.stacked_columns([short_month(m) for m in ms],
-                                       [("Client invoices", BILLED_C, billed),
-                                        ("Not invoiced (ServiceAMX cost)", UNTAGGED_C, unt)],
-                                       "AWS bill per month, client invoices and ServiceAMX cost", currency())
-        aws_table = [(month_name(m), b, u, b + u, (b / (b + u) * 100) if b + u else 0)
-                     for m, b, u in zip(ms, billed, unt)]
+        series = [("Client invoices", BILLED_C, billed)]
+        project_cols = []
+        for key, name, colour in PROJECT_SERIES:
+            vals = [untagged[m].get(key, 0.0) for m in ms]
+            if any(v >= 0.005 for v in vals):
+                series.append((name, colour, vals))
+                project_cols.append((name, colour, vals))
+        aws_chart = ch.stacked_columns([short_month(m) for m in ms], series,
+                                       "AWS bill per month: client invoices and ServiceAMX cost by project",
+                                       currency())
+        aws_table = []
+        for i, m in enumerate(ms):
+            parts = [v[i] for _, _, v in project_cols]
+            tot = billed[i] + sum(parts)
+            aws_table.append((month_name(m), billed[i], parts, tot, (billed[i] / tot * 100) if tot else 0))
+        aws_series = [(n, c) for n, c, _ in series]
+        aws_cols = [n for n, _, _ in project_cols]
 
     return render_template("charts.html", f=f, t=t, clients=clients, groups=groups,
                            month_chart=month_chart, month_table=month_table,
                            company_chart=company_chart, comp=comp,
                            aws_chart=aws_chart, aws_table=aws_table,
-                           colors={"paid": PAID_C, "unpaid": UNPAID_C,
-                                   "billed": BILLED_C, "untagged": UNTAGGED_C})
+                           aws_series=aws_series, aws_cols=aws_cols,
+                           colors={"paid": PAID_C, "unpaid": UNPAID_C})
 
 
 # ---------- groups ----------
